@@ -93,6 +93,14 @@ def check_cell(raw, spec, nulls=()):
     return problems
 
 
+def _repeated(header):
+    """Header names that appear more than once, with the positions they appear at."""
+    places = {}
+    for position, name in enumerate(header):
+        places.setdefault(name, []).append(position)
+    return {name: at for name, at in places.items() if len(at) > 1}
+
+
 def _issue(row, column, rule, value, message, severity):
     return {"row": row, "column": column, "rule": rule, "value": value,
             "message": message, "severity": severity}
@@ -110,6 +118,16 @@ def run_checks(header, rows, rules):
         if name not in index:
             issues.append(_issue(None, name, "missing_column", None,
                                  f"column '{name}' is not in the file", "error"))
+
+    # A repeated header name silently collapsed to its last column, so every rule for that name
+    # was checked against one column and the earlier ones were never looked at. A gate that
+    # reports PASS while skipping a column is worse than one that refuses to run.
+    for name, places in _repeated(header).items():
+        if name in columns:
+            issues.append(_issue(None, name, "duplicate_column", len(places),
+                                 f"column '{name}' appears {len(places)} times (columns "
+                                 f"{', '.join(str(p + 1) for p in places)}); "
+                                 f"rename them so each one can be checked", "error"))
 
     if "min_rows" in dataset and len(rows) < dataset["min_rows"]:
         issues.append(_issue(None, None, "min_rows", len(rows),

@@ -23,7 +23,12 @@ cell = st.one_of(
 @st.composite
 def tables(draw):
     width = draw(st.integers(1, 5))
-    header = draw(st.lists(st.text(min_size=1, max_size=8), min_size=width, max_size=width))
+    # Unique, because the rules format keys columns by name: a file whose header repeats a
+    # name cannot be described by it, and is now reported as duplicate_column rather than
+    # quietly collapsed. The invariant below was never true for those files; both sides just
+    # happened to skip the same column, so nothing noticed.
+    header = draw(st.lists(st.text(min_size=1, max_size=8), min_size=width, max_size=width,
+                           unique=True))
     rows = draw(st.lists(st.lists(cell, min_size=width, max_size=width), max_size=30))
     return header, rows
 
