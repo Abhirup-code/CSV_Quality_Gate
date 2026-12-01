@@ -17,6 +17,24 @@ def read_baseline(path):
     return summary if isinstance(summary, dict) and "errors" in summary else None
 
 
+def mismatch(before, after):
+    """A message when the two runs are not comparable, else None.
+
+    Nothing tied a baseline to the run it came from, so pointing --baseline at the wrong
+    folder produced a confident diff between two unrelated datasets: every rule the new file
+    broke was reported as "newly broken", and --fail-on-worse failed the build on it.
+
+    Only the rules are checked, not the file name. A daily pipeline writes orders-2026-12-01
+    and orders-2026-12-02, and comparing those is the whole point. Two runs under the same
+    rules are comparable whatever the files were called; two runs under different rules are
+    not, whatever they were called.
+    """
+    was, now = before.get("rules"), after.get("rules")
+    if was and now and was != now:
+        return f"baseline was checked with different rules ({was}, not {now})"
+    return None
+
+
 def compare_runs(before, after):
     """What changed between two runs of the same rules."""
     was, now = before.get("by_rule", {}), after.get("by_rule", {})
@@ -39,7 +57,14 @@ def compare_runs(before, after):
 
 
 def _moved(name, pair):
-    return None if pair[0] == pair[1] else f"{name} {pair[0]} to {pair[1]}"
+    """Nothing to say when it did not move, or when one side never recorded it.
+
+    An older report has no row_pass_rate, and formatting a missing value put the line
+    "row pass rate None% to 98.5%" in front of whoever ran it.
+    """
+    if pair[0] is None or pair[1] is None or pair[0] == pair[1]:
+        return None
+    return f"{name} {pair[0]} to {pair[1]}"
 
 
 def describe(diff):
@@ -49,7 +74,8 @@ def describe(diff):
         for part in (
             _moved("errors", diff["errors"]),
             _moved("warnings", diff["warnings"]),
-            _moved("row pass rate", tuple(f"{v}%" for v in diff["row_pass_rate"])),
+            _moved("row pass rate",
+                   tuple(None if v is None else f"{v}%" for v in diff["row_pass_rate"])),
         )
         if part
     ]

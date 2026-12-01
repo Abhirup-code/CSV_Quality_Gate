@@ -10,7 +10,7 @@ from .infer import infer_rules
 from .quarantine import write_quarantine
 from .report import summarize, to_html, to_junit_files, to_markdown
 from .rules import RulesError, load_rules
-from .trend import compare_runs, describe, read_baseline
+from .trend import compare_runs, describe, mismatch, read_baseline
 
 
 def percentage(text):
@@ -137,6 +137,8 @@ def check_file(path, rules, rules_name, args, out, quarantine, baseline=None):
         if before is None:
             # A first run has nothing to compare with, which is not a reason to fail a pipeline.
             print(f"No usable baseline report at {baseline}, so nothing to compare.", file=sys.stderr)
+        elif (wrong := mismatch(before, summary)) is not None:
+            print(f"Skipping the comparison: {wrong}.", file=sys.stderr)
         else:
             diff = compare_runs(before, summary)
             print(describe(diff))
