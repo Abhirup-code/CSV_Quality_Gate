@@ -35,11 +35,24 @@ def is_blank(value, nulls=()):
     return not text or text.lower() in nulls
 
 
+# int() and float() accept Python source syntax and every Unicode digit, which is more than a
+# CSV cell is allowed to be. "1_000" parsed as 1000, the full-width "１２３" as 123 and the
+# Arabic-Indic "٤٢" as 42, so all three passed a type check, satisfied min and max, and were
+# written into passed.csv as clean data. Anything downstream that is not Python then fails on
+# them, which is the opposite of what a quality gate is for.
+INTEGER = re.compile(r"[+-]?[0-9]+")
+DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
 def parse_value(text, col_type, fmt=None):
     """Convert text to its type, or raise ValueError."""
     if col_type == "int":
+        if not INTEGER.fullmatch(text):
+            raise ValueError("not an integer")
         return int(text)
     if col_type == "float":
+        if not DECIMAL.fullmatch(text):
+            raise ValueError("not a number")
         value = float(text)
         if math.isnan(value) or math.isinf(value):
             raise ValueError("not a finite number")
