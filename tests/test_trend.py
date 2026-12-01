@@ -139,3 +139,37 @@ def test_an_older_baseline_does_not_print_a_row_pass_rate_of_none():
     line = trend.describe(trend.compare_runs(old, new))
     assert "None" not in line
     assert "row pass rate" not in line
+
+
+def _summary(**kwargs):
+    base = {"rules": "r", "errors": 0, "warnings": 0, "status": "PASS",
+            "row_pass_rate": 100.0, "by_rule": {}, "error_rules": {}}
+    return {**base, **kwargs}
+
+
+def test_a_new_warning_is_not_worse():
+    # --fail-on-worse used to stop a build when a rule that only warns appeared, on a run
+    # that passed, whether or not --fail-on-warning was given.
+    before = _summary()
+    after = _summary(warnings=3, by_rule={"max_length": 3}, error_rules={})
+    assert trend.compare_runs(before, after)["worse"] is False
+
+
+def test_a_new_error_is_still_worse():
+    before = _summary()
+    after = _summary(errors=3, status="FAIL", by_rule={"type": 3}, error_rules={"type": 3})
+    assert trend.compare_runs(before, after)["worse"] is True
+
+
+def test_a_rule_that_stopped_erroring_is_still_reported_as_fixed():
+    before = _summary(errors=2, status="FAIL", by_rule={"type": 2}, error_rules={"type": 2})
+    after = _summary()
+    assert trend.compare_runs(before, after)["fixed_rules"] == ["type"]
+
+
+def test_an_older_report_without_error_rules_still_compares():
+    # Those reports counted warnings in with the errors; using by_rule is the closest thing
+    # to the truth available from them.
+    before = {"rules": "r", "errors": 0, "by_rule": {}}
+    after = _summary(errors=1, by_rule={"type": 1}, error_rules={"type": 1})
+    assert trend.compare_runs(before, after)["new_rules"] == {"type": 1}

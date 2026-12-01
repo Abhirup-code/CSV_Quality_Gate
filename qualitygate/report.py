@@ -31,6 +31,10 @@ def summarize(issues, total_rows, source="", rules_name="", max_error_rate=None)
         "errors": len(errors),
         "warnings": len(warnings),
         "by_rule": dict(Counter(i["rule"] for i in issues)),
+        # Errors on their own, so a comparison with an earlier run can tell a rule that
+        # started failing from one that started warning. by_rule counts both together, which
+        # is right for a report and wrong for deciding whether a build should stop.
+        "error_rules": dict(Counter(i["rule"] for i in errors)),
         "by_column": dict(Counter(i["column"] or "(dataset)" for i in issues)),
     }
 

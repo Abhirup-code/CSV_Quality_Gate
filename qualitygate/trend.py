@@ -35,9 +35,16 @@ def mismatch(before, after):
     return None
 
 
+def _rules(summary):
+    """The rules that produced errors. Falls back to by_rule for a report written before
+    error_rules existed, which counted warnings in with the errors."""
+    found = summary.get("error_rules")
+    return found if found is not None else summary.get("by_rule", {})
+
+
 def compare_runs(before, after):
     """What changed between two runs of the same rules."""
-    was, now = before.get("by_rule", {}), after.get("by_rule", {})
+    was, now = _rules(before), _rules(after)
     new_rules = {rule: count for rule, count in now.items() if rule not in was}
     fixed_rules = sorted(rule for rule in was if rule not in now)
     errors = (before.get("errors", 0), after.get("errors", 0))
@@ -50,6 +57,9 @@ def compare_runs(before, after):
         "new_rules": new_rules,
         "fixed_rules": fixed_rules,
         # More errors, a rule broken that was clean before, or a run that used to pass.
+        # Warnings are deliberately not here. --fail-on-warning is the flag for caring about
+        # warnings, and folding them in meant --fail-on-worse stopped a build over a new
+        # warning on a run that passed, with no way to ask for one without the other.
         "worse": errors[1] > errors[0]
         or bool(new_rules)
         or (status[0] == "PASS" and status[1] == "FAIL"),
