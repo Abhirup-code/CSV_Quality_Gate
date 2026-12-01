@@ -115,8 +115,13 @@ def check_file(path, rules, rules_name, args, out, quarantine, baseline=None):
     summary = summarize(issues, len(rows), source=Path(path).name, rules_name=rules_name,
                         max_error_rate=args.max_error_rate)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "report.json").write_text(json.dumps({"summary": summary, "issues": issues}, indent=2))
-    (out / "report.md").write_text(to_markdown(summary, issues))
+    # Explicit utf-8, like report.html already was. Without it these two took the platform
+    # default: on a Windows runner that is cp1252, so a single accented name anywhere in the
+    # data ended the run with UnicodeEncodeError after the checks had already passed. The
+    # baseline reader opens report.json as utf-8, so the two did not even agree with each other.
+    (out / "report.json").write_text(
+        json.dumps({"summary": summary, "issues": issues}, indent=2), encoding="utf-8")
+    (out / "report.md").write_text(to_markdown(summary, issues), encoding="utf-8")
     (out / "report.html").write_text(to_html(summary, issues), encoding="utf-8")
 
     print(f"{summary['status']}: {summary['total_rows']} rows, "
