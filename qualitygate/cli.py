@@ -10,7 +10,7 @@ from .infer import infer_rules
 from .quarantine import write_quarantine
 from .report import summarize, to_html, to_junit_files, to_markdown
 from .rules import RulesError, load_rules
-from .trend import compare_runs, describe, read_baseline
+from .trend import compare_runs, describe, mismatch, read_baseline
 
 
 def percentage(text):
@@ -115,8 +115,13 @@ def check_file(path, rules, rules_name, args, out, quarantine, baseline=None):
     summary = summarize(issues, len(rows), source=Path(path).name, rules_name=rules_name,
                         max_error_rate=args.max_error_rate)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "report.json").write_text(json.dumps({"summary": summary, "issues": issues}, indent=2))
-    (out / "report.md").write_text(to_markdown(summary, issues))
+    # Explicit utf-8, like report.html already was. Without it these two took the platform
+    # default: on a Windows runner that is cp1252, so a single accented name anywhere in the
+    # data ended the run with UnicodeEncodeError after the checks had already passed. The
+    # baseline reader opens report.json as utf-8, so the two did not even agree with each other.
+    (out / "report.json").write_text(
+        json.dumps({"summary": summary, "issues": issues}, indent=2), encoding="utf-8")
+    (out / "report.md").write_text(to_markdown(summary, issues), encoding="utf-8")
     (out / "report.html").write_text(to_html(summary, issues), encoding="utf-8")
 
     print(f"{summary['status']}: {summary['total_rows']} rows, "
@@ -132,6 +137,8 @@ def check_file(path, rules, rules_name, args, out, quarantine, baseline=None):
         if before is None:
             # A first run has nothing to compare with, which is not a reason to fail a pipeline.
             print(f"No usable baseline report at {baseline}, so nothing to compare.", file=sys.stderr)
+        elif (wrong := mismatch(before, summary)) is not None:
+            print(f"Skipping the comparison: {wrong}.", file=sys.stderr)
         else:
             diff = compare_runs(before, summary)
             print(describe(diff))

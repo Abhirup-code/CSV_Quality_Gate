@@ -25,7 +25,9 @@ It can also draft the rules file for you from a good CSV, split a file into rows
 | `null_values` | placeholder strings that mean "no value" for this column, such as `["NULL", "N/A", "-"]` |
 | `severity` | `error` (fails the run) or `warning` (reported only) |
 
-Dataset rules: `min_rows`, `no_duplicate_rows`, `null_values` (the default list for every column), and `compare`. It also reports missing columns and rows with the wrong number of fields.
+Dataset rules: `min_rows`, `no_duplicate_rows`, `null_values` (the default list for every column), and `compare`. It also reports missing columns, columns whose name appears twice, and rows with the wrong number of fields.
+
+Numbers in a cell are plain digits: `1_000`, full-width `１２３` and Arabic-Indic `٤٢` are rejected, because anything reading the file after this one will reject them too.
 
 `compare` checks two columns in the same row, using each column's type, so numbers compare as numbers and dates as dates:
 
@@ -101,7 +103,7 @@ Files separated by semicolons (common from Excel in Europe), tabs, or pipes work
 
 ## Draft a rules file
 
-Writing rules by hand is slow. `infer` reads a CSV you trust and drafts them:
+Writing rules by hand is slow. `infer` reads a CSV you trust and drafts them. It reads `NULL`, `N/A`, `NA`, `NONE` and `NIL` as missing rather than as values, and writes the ones it found into `dataset.null_values`:
 
 ```
 python -m qualitygate infer examples/orders_clean.csv --out my_rules.json
@@ -130,6 +132,8 @@ qualitygate data.csv --rules rules.json --out reports --baseline last-run
 FAIL: 500 rows, 4 errors, 0 warnings (row pass rate 99.2%). Reports in reports/
 Compared with the baseline: errors 9 to 4; row pass rate 98.2% to 99.2%; no longer broken: unique.
 ```
+
+A baseline checked with different rules is skipped rather than compared, with a line saying why; the file name is not checked, so a daily file with the date in its name still compares.
 
 Add `--fail-on-worse` to fail the run when there are more errors than before, a rule broke that was
 clean last time, or a file that used to pass now fails. That catches data rotting slowly under a

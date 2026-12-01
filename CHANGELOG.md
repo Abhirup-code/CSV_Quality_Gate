@@ -6,6 +6,40 @@ All notable changes to CSV Quality Gate. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A header that names the same column twice is reported as `duplicate_column` instead of silently
+  collapsing to the last of them. Every rule written for that name was checked against one column
+  and the others were never read, so a bad value in a skipped copy did not appear in the report,
+  did not fail the gate, and was copied into `passed.csv` as clean data.
+- A number in a cell has to be plain digits. `int()` and `float()` accept Python literal syntax and
+  every Unicode digit, so `1_000` parsed as 1000, the full-width `１２３` as 123 and the Arabic-Indic
+  `٤٢` as 42. All three passed the type rule, satisfied `min` and `max`, and reached `passed.csv`,
+  where anything downstream that is not Python then fails on them.
+- `report.json` and `report.md` are written as UTF-8, like `report.html` already was. They took the
+  platform default, so on a Windows runner a single accented value ended the run with
+  `UnicodeEncodeError` after every check had passed, and the baseline reader opens `report.json` as
+  UTF-8 so the write and the read did not agree.
+- `infer` reads `NULL`, `N/A`, `NA`, `NONE` and `NIL` as missing. It used to read them as ordinary
+  strings, so a column that was entirely `NULL` came out `"required": true` and a few of them came
+  out in an `allowed` list. A file passed the rules drafted from it while holding no data at all.
+  The placeholders found are written into `dataset.null_values`.
+- `--baseline` refuses a baseline that was checked with different rules, instead of producing a
+  confident diff between two unrelated datasets that `--fail-on-worse` then failed the build on.
+  The file name is deliberately not checked, since a daily pipeline writes a new one each day.
+- An older baseline with no `row_pass_rate` no longer prints `row pass rate None% to 98.5%`.
+- `--fail-on-worse` no longer fails a passing run because a rule that only warns appeared.
+  `by_rule` counts errors and warnings together, so the two flags were tangled and there was no way
+  to ask for one without the other. The summary now carries `error_rules` as well.
+- A column or rule name containing `|` no longer breaks the Markdown tables. The HTML report already
+  escaped every value; the Markdown one now does too.
+- `"max": "today"` is one date for the whole run. The clock was read once per cell, so a run that
+  crossed midnight judged its first rows against one date and its last rows against the next.
+
+### Changed
+- A column's fixed rules are worked out once per run rather than for every cell, and `allowed` is
+  held as a set. 200,000 rows across four columns, one of them a date with both bounds: 2.30s
+  before, 1.19s after.
+
 ### Added
 - `--baseline`, pointing at an earlier `--out` folder, reports what changed since that run: errors,
   warnings, row pass rate, rules that stopped breaking, and rules broken for the first time.

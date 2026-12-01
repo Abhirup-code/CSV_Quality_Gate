@@ -35,11 +35,24 @@ def is_blank(value, nulls=()):
     return not text or text.lower() in nulls
 
 
+# int() and float() accept Python source syntax and every Unicode digit, which is more than a
+# CSV cell is allowed to be. "1_000" parsed as 1000, the full-width "１２３" as 123 and the
+# Arabic-Indic "٤٢" as 42, so all three passed a type check, satisfied min and max, and were
+# written into passed.csv as clean data. Anything downstream that is not Python then fails on
+# them, which is the opposite of what a quality gate is for.
+INTEGER = re.compile(r"[+-]?[0-9]+")
+DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
 def parse_value(text, col_type, fmt=None):
     """Convert text to its type, or raise ValueError."""
     if col_type == "int":
+        if not INTEGER.fullmatch(text):
+            raise ValueError("not an integer")
         return int(text)
     if col_type == "float":
+        if not DECIMAL.fullmatch(text):
+            raise ValueError("not a number")
         value = float(text)
         if math.isnan(value) or math.isinf(value):
             raise ValueError("not a finite number")
@@ -60,7 +73,25 @@ def _bound(spec, key, col_type):
     return parse_value(str(spec[key]), "date", spec.get("format"))
 
 
-def check_cell(raw, spec, nulls=()):
+def column_limits(spec):
+    """The parts of a column's rules that do not change from one row to the next.
+
+    These were worked out again for every cell: the min and max re-parsed from the rules on
+    each one, and "allowed" rebuilt as a fresh list of strings. The dates mattered more than
+    the arithmetic. A "max": "today" column asked the clock once per cell, so a run that
+    crossed midnight checked its first rows against one date and its last rows against
+    another, and a file could fail on values that were in range when the run started.
+    """
+    col_type = spec.get("type", "string")
+    return {
+        "type": col_type,
+        "min": _bound(spec, "min", col_type),
+        "max": _bound(spec, "max", col_type),
+        "allowed": None if "allowed" not in spec else frozenset(str(a) for a in spec["allowed"]),
+    }
+
+
+def check_cell(raw, spec, nulls=(), limits=None):
     """Return a list of (rule, message) problems for one cell."""
     value = raw.strip()
     if is_blank(value, nulls):
@@ -69,7 +100,8 @@ def check_cell(raw, spec, nulls=()):
         stands_for = f" ('{value}' stands for no value)" if value else ""
         return [("required", f"value is missing{stands_for}")]
 
-    col_type = spec.get("type", "string")
+    limits = column_limits(spec) if limits is None else limits
+    col_type = limits["type"]
     try:
         parsed = parse_value(value, col_type, spec.get("format"))
     except ValueError:
@@ -77,20 +109,28 @@ def check_cell(raw, spec, nulls=()):
 
     problems = []
     if col_type in {"int", "float", "date"}:
-        low, high = _bound(spec, "min", col_type), _bound(spec, "max", col_type)
+        low, high = limits["min"], limits["max"]
         if low is not None and parsed < low:
             problems.append(("min", f"{value} is {'before' if col_type == 'date' else 'below'} "
                                     f"the minimum of {spec['min']}"))
         if high is not None and parsed > high:
             problems.append(("max", f"{value} is {'after' if col_type == 'date' else 'above'} "
                                     f"the maximum of {spec['max']}"))
-    if "allowed" in spec and value not in [str(a) for a in spec["allowed"]]:
+    if limits["allowed"] is not None and value not in limits["allowed"]:
         problems.append(("allowed", f"'{value}' is not one of {spec['allowed']}"))
     if "pattern" in spec and not re.fullmatch(spec["pattern"], value):
         problems.append(("pattern", f"'{value}' does not match the required pattern"))
     if "max_length" in spec and len(value) > spec["max_length"]:
         problems.append(("max_length", f"length {len(value)} exceeds {spec['max_length']}"))
     return problems
+
+
+def _repeated(header):
+    """Header names that appear more than once, with the positions they appear at."""
+    places = {}
+    for position, name in enumerate(header):
+        places.setdefault(name, []).append(position)
+    return {name: at for name, at in places.items() if len(at) > 1}
 
 
 def _issue(row, column, rule, value, message, severity):
@@ -106,10 +146,23 @@ def run_checks(header, rows, rules):
 
     index = {name: i for i, name in enumerate(header)}
     nulls = {name: null_set(spec, dataset) for name, spec in columns.items()}
+    # Worked out once for the whole run, not once per cell. "today" in particular has to be
+    # one date for the file, or a run that crosses midnight judges its rows by two of them.
+    limits = {name: column_limits(spec) for name, spec in columns.items()}
     for name in columns:
         if name not in index:
             issues.append(_issue(None, name, "missing_column", None,
                                  f"column '{name}' is not in the file", "error"))
+
+    # A repeated header name silently collapsed to its last column, so every rule for that name
+    # was checked against one column and the earlier ones were never looked at. A gate that
+    # reports PASS while skipping a column is worse than one that refuses to run.
+    for name, places in _repeated(header).items():
+        if name in columns:
+            issues.append(_issue(None, name, "duplicate_column", len(places),
+                                 f"column '{name}' appears {len(places)} times (columns "
+                                 f"{', '.join(str(p + 1) for p in places)}); "
+                                 f"rename them so each one can be checked", "error"))
 
     if "min_rows" in dataset and len(rows) < dataset["min_rows"]:
         issues.append(_issue(None, None, "min_rows", len(rows),
@@ -136,7 +189,7 @@ def run_checks(header, rows, rules):
                 continue
             raw = cells[index[name]]
             severity = spec.get("severity", "error")
-            for rule, message in check_cell(raw, spec, nulls[name]):
+            for rule, message in check_cell(raw, spec, nulls[name], limits[name]):
                 issues.append(_issue(line, name, rule, raw.strip(), message, severity))
             value = raw.strip()
             if name in seen_unique and not is_blank(value, nulls[name]):

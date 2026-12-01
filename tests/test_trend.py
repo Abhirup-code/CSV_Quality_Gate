@@ -1,6 +1,7 @@
 """Comparing a run with an earlier one."""
 import json
 
+from qualitygate import trend
 from qualitygate.cli import main
 from qualitygate.trend import compare_runs, describe, read_baseline
 
@@ -110,3 +111,65 @@ def test_each_file_in_a_run_finds_its_own_baseline(tmp_path, capsys):
     out = capsys.readouterr().out
     assert out.count("Compared with the baseline") == 2
     assert "no change" in out and "newly broken: type (1)" in out
+
+
+def test_a_baseline_from_different_rules_is_not_compared():
+    # Pointing --baseline at the wrong folder used to produce a confident diff between two
+    # unrelated datasets, and --fail-on-worse failed the build on it.
+    before = {"rules": "customers", "errors": 0, "status": "PASS", "by_rule": {}}
+    after = {"rules": "orders", "errors": 7, "status": "FAIL", "by_rule": {"type": 7}}
+    assert "different rules" in trend.mismatch(before, after)
+
+
+def test_the_same_rules_on_a_differently_named_file_are_still_compared():
+    # A daily pipeline writes orders-2026-12-01.csv then orders-2026-12-02.csv. Comparing
+    # those two is the reason this feature exists.
+    before = {"source": "orders-2026-12-01.csv", "rules": "orders", "errors": 0, "by_rule": {}}
+    after = {"source": "orders-2026-12-02.csv", "rules": "orders", "errors": 1, "by_rule": {}}
+    assert trend.mismatch(before, after) is None
+
+
+def test_a_baseline_that_never_recorded_its_rules_is_still_compared():
+    assert trend.mismatch({"errors": 0}, {"rules": "orders", "errors": 1}) is None
+
+
+def test_an_older_baseline_does_not_print_a_row_pass_rate_of_none():
+    old = {"errors": 1, "warnings": 0, "status": "FAIL", "by_rule": {}}
+    new = {"errors": 1, "warnings": 0, "status": "FAIL", "row_pass_rate": 30.0, "by_rule": {}}
+    line = trend.describe(trend.compare_runs(old, new))
+    assert "None" not in line
+    assert "row pass rate" not in line
+
+
+def _summary(**kwargs):
+    base = {"rules": "r", "errors": 0, "warnings": 0, "status": "PASS",
+            "row_pass_rate": 100.0, "by_rule": {}, "error_rules": {}}
+    return {**base, **kwargs}
+
+
+def test_a_new_warning_is_not_worse():
+    # --fail-on-worse used to stop a build when a rule that only warns appeared, on a run
+    # that passed, whether or not --fail-on-warning was given.
+    before = _summary()
+    after = _summary(warnings=3, by_rule={"max_length": 3}, error_rules={})
+    assert trend.compare_runs(before, after)["worse"] is False
+
+
+def test_a_new_error_is_still_worse():
+    before = _summary()
+    after = _summary(errors=3, status="FAIL", by_rule={"type": 3}, error_rules={"type": 3})
+    assert trend.compare_runs(before, after)["worse"] is True
+
+
+def test_a_rule_that_stopped_erroring_is_still_reported_as_fixed():
+    before = _summary(errors=2, status="FAIL", by_rule={"type": 2}, error_rules={"type": 2})
+    after = _summary()
+    assert trend.compare_runs(before, after)["fixed_rules"] == ["type"]
+
+
+def test_an_older_report_without_error_rules_still_compares():
+    # Those reports counted warnings in with the errors; using by_rule is the closest thing
+    # to the truth available from them.
+    before = {"rules": "r", "errors": 0, "by_rule": {}}
+    after = _summary(errors=1, by_rule={"type": 1}, error_rules={"type": 1})
+    assert trend.compare_runs(before, after)["new_rules"] == {"type": 1}
