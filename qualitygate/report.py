@@ -35,6 +35,16 @@ def summarize(issues, total_rows, source="", rules_name="", max_error_rate=None)
     }
 
 
+def _cell(text):
+    """Text that is safe inside a Markdown table cell.
+
+    Column names and rule names come out of the file being checked, and a pipe in one of them
+    split the row into extra columns: a header called "a|b" rendered as "| a|b | 1 |", which
+    Markdown reads as three cells and lays out as a broken table for the rest of the section.
+    """
+    return str(text).replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").replace("\r", " ")
+
+
 def to_markdown(summary, issues, examples_per_rule=5):
     lines = [
         "# Data Quality Report", "",
@@ -54,10 +64,10 @@ def to_markdown(summary, issues, examples_per_rule=5):
 
     lines += ["## Issues by rule", "", "| Rule | Count |", "| --- | --- |"]
     for rule, count in sorted(summary["by_rule"].items(), key=lambda kv: (-kv[1], kv[0])):
-        lines.append(f"| {rule} | {count} |")
+        lines.append(f"| {_cell(rule)} | {count} |")
     lines += ["", "## Issues by column", "", "| Column | Count |", "| --- | --- |"]
     for col, count in sorted(summary["by_column"].items(), key=lambda kv: (-kv[1], kv[0])):
-        lines.append(f"| {col} | {count} |")
+        lines.append(f"| {_cell(col)} | {count} |")
 
     lines += ["", "## Examples", ""]
     by_rule = {}
