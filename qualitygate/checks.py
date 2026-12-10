@@ -58,18 +58,28 @@ def parse_value(text, col_type, fmt=None):
             raise ValueError("not a finite number")
         return value
     if col_type == "date":
-        return dt.datetime.strptime(text, fmt or "%Y-%m-%d").date()
+        # The whole moment, not .date(). A format carrying a time used to have that time
+        # thrown away, so a max of "2026-01-01 12:00" accepted "2026-01-01 18:00": both
+        # became the bare date, and 18:00 was not after 12:00. A date-only format lands on
+        # midnight, so plain dates compare exactly as they did.
+        return dt.datetime.strptime(text, fmt or "%Y-%m-%d")
     return text
 
 
 def _bound(spec, key, col_type):
-    """The min or max to compare with, as a number or a date. "today" means the date of the run."""
+    """The min or max to compare with, as a number or a moment. "today" means the day of the run.
+
+    "today" spans the whole day: as a minimum it is the first instant of it, as a maximum the
+    last. For a date-only column that is the same answer either way, but a column whose format
+    carries a time needs 14:00 today to be inside "max": "today", not six hours past it.
+    """
     if key not in spec:
         return None
     if col_type != "date":
         return spec[key]
     if spec[key] == "today":
-        return dt.date.today()
+        edge = dt.time.min if key == "min" else dt.time.max
+        return dt.datetime.combine(dt.date.today(), edge)
     return parse_value(str(spec[key]), "date", spec.get("format"))
 
 

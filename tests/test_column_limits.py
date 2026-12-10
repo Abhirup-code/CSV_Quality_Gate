@@ -31,7 +31,8 @@ def test_the_allowed_list_is_turned_into_a_set_once():
 
 def test_bounds_are_parsed_once():
     limits = column_limits({"type": "date", "format": "%Y-%m-%d", "min": "2020-01-01"})
-    assert limits["min"] == dt.date(2020, 1, 1)
+    # A whole moment, so a format carrying a time keeps it. A date-only format is midnight.
+    assert limits["min"] == dt.datetime(2020, 1, 1, 0, 0)
     assert limits["max"] is None
 
 
