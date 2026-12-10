@@ -36,6 +36,12 @@ def validate_rules(rules):
             raise RulesError(f"column '{name}': severity must be 'error' or 'warning'")
         if "null_values" in spec:
             _check_null_values(f"column '{name}'", spec["null_values"])
+        # A string here was never rejected and never read as one value: "allowed": "abc" became
+        # the set {"a", "b", "c"}, so the cell "abc" was reported as not allowed and the cell
+        # "a" sailed through. A rule that inverts itself is worse than one that refuses to load.
+        if "allowed" in spec:
+            if not isinstance(spec["allowed"], list) or not spec["allowed"]:
+                raise RulesError(f"column '{name}': allowed must be a non-empty list of values")
         if "max_blank_rate" in spec:
             rate = spec["max_blank_rate"]
             if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 100:
