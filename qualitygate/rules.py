@@ -34,6 +34,12 @@ def validate_rules(rules):
             raise RulesError(f"column '{name}': type must be one of {sorted(VALID_TYPES)}")
         if spec.get("severity", "error") not in SEVERITIES:
             raise RulesError(f"column '{name}': severity must be 'error' or 'warning'")
+        # These are read with spec.get(name), so any non-empty value turned the rule on.
+        # "required": "no" and "required": false read the same way to a person and the
+        # opposite way to the checker, and the first one silently meant required.
+        for flag in ("required", "unique"):
+            if flag in spec and not isinstance(spec[flag], bool):
+                raise RulesError(f"column '{name}': {flag} must be true or false")
         if "null_values" in spec:
             _check_null_values(f"column '{name}'", spec["null_values"])
         # A string here was never rejected and never read as one value: "allowed": "abc" became
