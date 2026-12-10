@@ -90,26 +90,38 @@ def to_markdown(summary, issues, examples_per_rule=5):
     return "\n".join(lines).rstrip() + "\n"
 
 
+# XML 1.0 has no way to carry most control characters, escaped or otherwise, and ElementTree
+# writes them through without complaint. A single one in a column name or a cell value left
+# behind a JUnit file that no CI system could parse, which is the one job that file has. They
+# are written out in the \xNN form instead, so the reviewer still sees what was in the data.
+_XML_SAFE = {c: f"\\x{c:02x}" for c in range(0x20) if c not in (0x09, 0x0A, 0x0D)}
+_XML_SAFE[0x7F] = "\\x7f"
+
+
+def _text(value):
+    return str(value).translate(_XML_SAFE)
+
+
 def _junit_suite(summary, issues, columns):
     names = list(columns) + ["(dataset)"]
     by_column = {name: [] for name in names}
     for issue in issues:
         by_column.setdefault(issue["column"] or "(dataset)", []).append(issue)
 
-    suite_name = f"qualitygate: {summary['source'] or summary['rules']}"
+    suite_name = _text(f"qualitygate: {summary['source'] or summary['rules']}")
     suite = ET.Element("testsuite", name=suite_name, tests=str(len(by_column)))
     failures = 0
     for name, found in by_column.items():
-        case = ET.SubElement(suite, "testcase", classname=suite_name, name=name)
+        case = ET.SubElement(suite, "testcase", classname=suite_name, name=_text(name))
         errors = [i for i in found if i["severity"] == "error"]
         if errors:
             failures += 1
             failure = ET.SubElement(case, "failure", message=f"{len(errors)} data quality error(s)", type="error")
-            failure.text = "\n".join(_where(i) + i["message"] for i in errors)
+            failure.text = _text("\n".join(_where(i) + i["message"] for i in errors))
         warnings = [i for i in found if i["severity"] == "warning"]
         if warnings:
-            ET.SubElement(case, "system-out").text = "\n".join("warning: " + _where(i) + i["message"]
-                                                                 for i in warnings)
+            ET.SubElement(case, "system-out").text = _text("\n".join("warning: " + _where(i) + i["message"]
+                                                                 for i in warnings))
     suite.set("failures", str(failures))
     return suite
 
