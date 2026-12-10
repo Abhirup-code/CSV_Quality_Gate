@@ -34,8 +34,27 @@ def validate_rules(rules):
             raise RulesError(f"column '{name}': type must be one of {sorted(VALID_TYPES)}")
         if spec.get("severity", "error") not in SEVERITIES:
             raise RulesError(f"column '{name}': severity must be 'error' or 'warning'")
+        # These are read with spec.get(name), so any non-empty value turned the rule on.
+        # "required": "no" and "required": false read the same way to a person and the
+        # opposite way to the checker, and the first one silently meant required.
+        for flag in ("required", "unique"):
+            if flag in spec and not isinstance(spec[flag], bool):
+                raise RulesError(f"column '{name}': {flag} must be true or false")
         if "null_values" in spec:
             _check_null_values(f"column '{name}'", spec["null_values"])
+        # A string here was never rejected and never read as one value: "allowed": "abc" became
+        # the set {"a", "b", "c"}, so the cell "abc" was reported as not allowed and the cell
+        # "a" sailed through. A rule that inverts itself is worse than one that refuses to load.
+        if "allowed" in spec:
+            if not isinstance(spec["allowed"], list) or not spec["allowed"]:
+                raise RulesError(f"column '{name}': allowed must be a non-empty list of values")
+        # Anything but an integer reached check_cell and met len(value) > spec["max_length"],
+        # which raised TypeError part-way through the file: a stack trace instead of a report,
+        # after the run had already printed progress and written nothing.
+        if "max_length" in spec:
+            length = spec["max_length"]
+            if isinstance(length, bool) or not isinstance(length, int) or length < 0:
+                raise RulesError(f"column '{name}': max_length must be a whole number of characters, 0 or more")
         if "max_blank_rate" in spec:
             rate = spec["max_blank_rate"]
             if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 100:
