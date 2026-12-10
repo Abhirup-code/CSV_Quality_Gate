@@ -42,6 +42,13 @@ def validate_rules(rules):
         if "allowed" in spec:
             if not isinstance(spec["allowed"], list) or not spec["allowed"]:
                 raise RulesError(f"column '{name}': allowed must be a non-empty list of values")
+        # Anything but an integer reached check_cell and met len(value) > spec["max_length"],
+        # which raised TypeError part-way through the file: a stack trace instead of a report,
+        # after the run had already printed progress and written nothing.
+        if "max_length" in spec:
+            length = spec["max_length"]
+            if isinstance(length, bool) or not isinstance(length, int) or length < 0:
+                raise RulesError(f"column '{name}': max_length must be a whole number of characters, 0 or more")
         if "max_blank_rate" in spec:
             rate = spec["max_blank_rate"]
             if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 100:
