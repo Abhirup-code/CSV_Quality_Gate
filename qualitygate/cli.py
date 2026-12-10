@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import __version__
 from .checks import read_csv, run_checks
-from .infer import infer_rules
+from .infer import InferError, infer_rules
 from .quarantine import write_quarantine
 from .report import summarize, to_html, to_junit_files, to_markdown
 from .rules import RulesError, load_rules
@@ -73,7 +73,11 @@ def infer_main(argv):
     except (OSError, UnicodeDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    rules = infer_rules(header, rows, name=args.name or Path(args.csv_path).stem)
+    try:
+        rules = infer_rules(header, rows, name=args.name or Path(args.csv_path).stem)
+    except InferError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     text = json.dumps(rules, indent=2) + "\n"
     if args.out:
         try:

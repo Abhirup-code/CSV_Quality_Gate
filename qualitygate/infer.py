@@ -59,8 +59,33 @@ def infer_column(values, nulls=()):
     return spec
 
 
+class InferError(ValueError):
+    """Raised when no rules can be drafted from the given file."""
+
+
+def _repeated(header):
+    places = {}
+    for position, name in enumerate(header):
+        places.setdefault(name, []).append(position + 1)
+    return {name: at for name, at in places.items() if len(at) > 1}
+
+
 def infer_rules(header, rows, name="inferred"):
-    """A rules object that the given file passes, built only from well-formed rows."""
+    """A rules object that the given file passes, built only from well-formed rows.
+
+    That promise is the whole point, so a file that cannot keep it is refused rather than
+    answered with rules that look fine and do not work.
+    """
+    if not header:
+        raise InferError("the file has no header row, so there are no columns to describe")
+    # A rules file keys its columns by name, so two columns called the same thing collapse to
+    # one entry, and the checker reports duplicate_column and fails the file. Drafting rules
+    # that the file they came from cannot pass is worse than saying so here.
+    repeated = _repeated(header)
+    if repeated:
+        detail = "; ".join(f"'{n}' at columns {', '.join(str(p) for p in at)}"
+                           for n, at in sorted(repeated.items()))
+        raise InferError(f"the header repeats a column name ({detail}); rename them and try again")
     good = [cells for _, cells in rows if len(cells) == len(header)]
     index = {column: i for i, column in enumerate(header)}  # a repeated header name uses its last column
     placeholders = found_nulls(good)
